@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <title>WS + Size Sender</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      max-width: 600px;
+      margin: 40px auto;
+      padding: 0 16px;
+    }
+
+    label,
+    input,
+    button {
+      font-size: 14px;
+    }
+
+    .row {
+      margin-bottom: 12px;
+    }
+
+    #log {
+      width: 100%;
+      height: 240px;
+      font-family: monospace;
+      font-size: 12px;
+      padding: 8px;
+      box-sizing: border-box;
+      border: 1px solid #ccc;
+      white-space: pre-wrap;
+      overflow-y: auto;
+    }
+
+    button {
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+
+<body>
+  <h2>WebSocket 테스트 + Size Sender</h2>
+
+  <!-- IP 입력 + 연결 -->
+  <div class="row">
+    <label for="ipInput">Host IP:</label>
+    <input id="ipInput" type="text" placeholder="예: 192.168.0.10" size="20" />
+    <button id="connectBtn">WS 연결</button>
+    <button id="disconnectBtn" disabled>WS 끊기</button>
+  </div>
+
+  <div class="row">
+    연결 주소: <span id="wsUrlDisplay">-</span>
+  </div>
+
+  <!-- size 입력 + send 버튼 -->
+  <div class="row">
+    <label for="sizeInput">size:</label>
+    <input id="sizeInput" type="number" value="1000" min="1" />
+    <button id="sendBtn" disabled>send 호출</button>
+  </div>
+
+  <textarea id="log" readonly></textarea>
+
+  <script>
+    let ws = null;
+    const ipInput = document.getElementById("ipInput");
+    const connectBtn = document.getElementById("connectBtn");
+    const disconnectBtn = document.getElementById("disconnectBtn");
+    const sizeInput = document.getElementById("sizeInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const logEl = document.getElementById("log");
+    const wsUrlDisplay = document.getElementById("wsUrlDisplay");
+
+    function log(msg) {
+      const now = new Date().toISOString().split("T")[1].replace("Z", "");
+      logEl.value += `[${now}] ${msg}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    connectBtn.addEventListener("click", () => {
+      const ip = ipInput.value.trim();
+      if (!ip) {
+        alert("Host IP를 입력하세요.");
+        return;
+      }
+
+      const wsUrl = `ws://${ip}:8808/ws`;
+      const httpSendUrlBase = `http://${ip}:8808/send`;
+
+      wsUrlDisplay.textContent = wsUrl;
+      log(`WS 연결 시도: ${wsUrl}`);
+
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        log("WebSocket 연결됨");
+        connectBtn.disabled = true;
+        disconnectBtn.disabled = false;
+        sendBtn.disabled = false;
+      };
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          const len = ev.data.length;
+
+          // 너무 긴 데이터 방지: 앞 200자만 보기
+          const preview = ev.data.length > 200
+            ? ev.data.slice(0, 200) + " ...[truncated]"
+            : ev.data;
+
+          log(`WS 수신 length = ${len}`);
+          log(`WS 데이터 preview = "${preview}"`);
+        } else {
+          log("WS 수신 (binary)");
+        }
+      };
+
+      ws.onerror = (err) => {
+        log(`WebSocket 에러: ${err.message || err}`);
+      };
+
+      ws.onclose = (ev) => {
+        log(`WebSocket 종료 (code=${ev.code})`);
+        connectBtn.disabled = false;
+        disconnectBtn.disabled = true;
+        sendBtn.disabled = true;
+      };
+
+      // send 버튼 클릭 시 HTTP 호출
+      sendBtn.onclick = () => {
+        const size = sizeInput.value;
+        const url = `${httpSendUrlBase}?size=${size}`;
+        log(`HTTP 호출: ${url}`);
+
+        fetch(url)
+          .then(r => r.text())
+          .then(t => log(`HTTP 응답: ${t.trim()}`))
+          .catch(err => log(`HTTP 에러: ${err}`));
+      };
+    });
+
+    disconnectBtn.addEventListener("click", () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        log("WS 종료 요청");
+        ws.close();
+      }
+    });
+  </script>
+</body>
+
+</html>
